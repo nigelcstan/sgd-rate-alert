@@ -39,6 +39,14 @@ const workflow = defineDurable({
     const chatId = String(msg?.chat?.id ?? '');
     const text = String(msg?.text ?? '');
     if (!chatId || msg?.from?.is_bot === true) { return { skipped: true, reason: 'no-chat-or-bot' }; }
+    // Remember every chat that messages the bot, so the scheduled updates reach it too.
+    await ctx.step('remember-follower', async () =>
+      sdk.runAction({
+        appKey: 'StorageCLIAPI', actionType: 'write', actionKey: 'list_push', connection: 'storage',
+        inputs: { key: 'sgd-followers', value: chatId, location: 'tail_set' },
+      }),
+    );
+
     const code = findTargetCode(text);
     if (!code) {
       if (!RATE_QUESTION.test(text)) { return { skipped: true, reason: 'not-a-rate-question' }; }

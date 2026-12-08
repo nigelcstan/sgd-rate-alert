@@ -3,7 +3,8 @@ import { createZapierSdk } from '@zapier/zapier-sdk';
 
 const sdk = createZapierSdk();
 
-const TARGETS: Record<string, number> = { MYR: 3.25, THB: 26.25, TWD: 25.6, KRW: 1018, JPY: 124.2, CNY: 5.18, IDR: 14240, AUD: 1.18, USD: 0.775, EUR: 0.713 };
+// Starting targets. The live targets are kept under 'sgd-targets' in Storage by Zapier and move after each hit.
+const DEFAULT_TARGETS: Record<string, number> = { MYR: 3.25, THB: 26.25, TWD: 25.6, KRW: 1018, JPY: 124.2, CNY: 5.18, IDR: 14240, AUD: 1.18, USD: 0.775, EUR: 0.713 };
 
 const ALIASES: Record<string, string[]> = {
   MYR: ['myr', 'ringgit', 'malaysian', 'malaysia'],
@@ -54,18 +55,31 @@ const workflow = defineDurable({
         inputs: { text: 'Name a currency pair, for example: SGD to MYR or SGD to Thai baht.', format: 'plaintext', chat_id: chatId, disable_link_preview: 'true' } }));
       return { replied: 'help' };
     }
+    const targets: Record<string, number> = await ctx.step('read-targets', async () => {
+      const result = await sdk.runAction({
+        appKey: 'StorageCLIAPI', actionType: 'search', actionKey: 'get_value', connection: 'storage',
+        inputs: { key: 'sgd-targets' },
+      });
+      const raw = String((result.data[0] as any)?.value ?? '');
+      try {
+        return { ...DEFAULT_TARGETS, ...JSON.parse(raw) };
+      } catch {
+        return { ...DEFAULT_TARGETS };
+      }
+    });
+
     const rate: number = await ctx.step('fetch-sgd-pair-rate', async () => {
       const result = await sdk.runAction({ appKey: 'App234120CLIAPI', actionType: 'write', actionKey: 'latest_rates', connection: 'currencyapi',
         inputs: { base_currency: 'SGD', currencies: code, precision: 4 } });
       const quotes = (result.data[0] as any).data;
       return quotes[code].value;
     });
-    const target = TARGETS[code];
+    const target = targets[code];
     const reached = rate >= target;
     const reply = `SGD→${code}: ${rate.toFixed(4)} (target ${target})${reached ? ' TARGET REACHED' : ''}`;
     await ctx.step('reply-pair-rate', async () => sdk.runAction({ appKey: 'TelegramCLIAPI', actionType: 'write', actionKey: 'send_message', connection: 'telegram_bot',
       inputs: { text: reply, format: 'plaintext', chat_id: chatId, disable_link_preview: 'true' } }));
-    return { replied: code, rate };
+    return { replied: code, rate, target };
   },
 });
 export default workflow;

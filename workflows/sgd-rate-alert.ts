@@ -5,7 +5,10 @@ const sdk = createZapierSdk();
 
 // Scheduled rate updates are sent at these Singapore hours, whether or not a target is reached.
 const SUMMARY_HOURS = [10, 13, 18, 22];
-const TARGETS: Record<string, number> = { MYR: 3.25, THB: 26.25, TWD: 25.6, KRW: 1018, JPY: 124.2, CNY: 5.18, IDR: 14240, AUD: 1.18, USD: 0.775, EUR: 0.713 };
+// Starting targets. The live targets are kept under 'sgd-targets' in Storage by Zapier and move after each hit.
+const DEFAULT_TARGETS: Record<string, number> = { MYR: 3.25, THB: 26.25, TWD: 25.6, KRW: 1018, JPY: 124.2, CNY: 5.18, IDR: 14240, AUD: 1.18, USD: 0.775, EUR: 0.713 };
+// After a target is hit, it moves up to the hit rate plus this share, so the next alert needs SGD to get stronger again.
+const STEP_UP = 0.001;
 // Your own Telegram chat. Every other chat that follows the bot is read from the 'sgd-followers' list in Storage by Zapier,
 // which the reply workflow fills in whenever someone messages the bot.
 const OWNER_CHAT_ID = '761932504';
@@ -25,7 +28,21 @@ const workflow = defineDurable({
     // Test runs (force) never send a scheduled update; they only send if a target is reached.
     const sendSummary = testChatId !== '' || (!force && SUMMARY_HOURS.includes(hour));
 
-    const codes = Object.keys(TARGETS);
+    const codes = Object.keys(DEFAULT_TARGETS);
+
+    const targets: Record<string, number> = await ctx.step('read-targets', async () => {
+      const result = await sdk.runAction({
+        appKey: 'StorageCLIAPI', actionType: 'search', actionKey: 'get_value', connection: 'storage',
+        inputs: { key: 'sgd-targets' },
+      });
+      const raw = String((result.data[0] as any)?.value ?? '');
+      try {
+        return { ...DEFAULT_TARGETS, ...JSON.parse(raw) };
+      } catch {
+        return { ...DEFAULT_TARGETS };
+      }
+    });
+
     const rates: Record<string, number> = await ctx.step('fetch-sgd-rates', async () => {
       const result = await sdk.runAction({
         appKey: 'App234120CLIAPI', actionType: 'write', actionKey: 'latest_rates', connection: 'currencyapi',
@@ -37,12 +54,12 @@ const workflow = defineDurable({
       return out;
     });
 
-    const hits = codes.filter((code) => rates[code] >= TARGETS[code]);
+    const hits = codes.filter((code) => rates[code] >= targets[code]);
     if (!sendSummary && hits.length === 0) { return { sent: false, hour, rates }; }
 
     const lines = codes.map((code) => {
-      const reached = rates[code] >= TARGETS[code];
-      return `SGD→${code}: ${rates[code].toFixed(4)} (target ${TARGETS[code]})${reached ? ' TARGET REACHED' : ''}`;
+      const reached = rates[code] >= targets[code];
+      return `SGD→${code}: ${rates[code].toFixed(4)} (target ${targets[code]})${reached ? ' TARGET REACHED' : ''}`;
     });
     const header = hits.length > 0 ? 'SGD rate alert: target reached' : 'SGD rate update';
 
@@ -66,7 +83,23 @@ const workflow = defineDurable({
         }),
       );
     }
-    return { sent: true, hour, summary: sendSummary, hits, rates, followers, recipients: chatIds.length };
+
+    // Move each hit target up, so the next alert for that pair needs a further rise.
+    let moved: Record<string, number> = targets;
+    if (hits.length > 0) {
+      moved = { ...targets };
+      for (const code of hits) {
+        moved[code] = Number((rates[code] * (1 + STEP_UP)).toPrecision(6));
+      }
+      await ctx.step('move-targets', async () =>
+        sdk.runAction({
+          appKey: 'StorageCLIAPI', actionType: 'write', actionKey: 'set_value', connection: 'storage',
+          inputs: { key: 'sgd-targets', value: JSON.stringify(moved) },
+        }),
+      );
+    }
+
+    return { sent: true, hour, summary: sendSummary, hits, rates, targets: moved, recipients: chatIds.length };
   },
 });
 export default workflow;

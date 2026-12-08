@@ -8,7 +8,7 @@ const SUMMARY_HOURS = [10, 13, 18, 22];
 // Starting targets. The live targets are kept under 'sgd-targets' in Storage by Zapier and move after each hit.
 const DEFAULT_TARGETS: Record<string, number> = { MYR: 3.25, THB: 26.25, TWD: 25.6, KRW: 1018, JPY: 124.2, CNY: 5.18, IDR: 14240, AUD: 1.18, USD: 0.775, EUR: 0.713 };
 // After a target is hit, it moves up to the hit rate plus this share, so the next alert needs SGD to get stronger again.
-const STEP_UP = 0.001;
+const STEP_UP = 0.0025;
 // Your own Telegram chat. Every other chat that follows the bot is read from the 'sgd-followers' list in Storage by Zapier,
 // which the reply workflow fills in whenever someone messages the bot.
 const OWNER_CHAT_ID = '761932504';

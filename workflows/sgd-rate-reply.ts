@@ -1,0 +1,63 @@
+import { defineDurable } from '@zapier/zapier-durable';
+import { createZapierSdk } from '@zapier/zapier-sdk';
+
+const sdk = createZapierSdk();
+
+const TARGETS: Record<string, number> = { MYR: 3.25, THB: 26.25, TWD: 25.6, KRW: 1018, JPY: 124.2, CNY: 5.18, IDR: 14240, AUD: 1.18, USD: 0.775, EUR: 0.713 };
+
+const ALIASES: Record<string, string[]> = {
+  MYR: ['myr', 'ringgit', 'malaysian', 'malaysia'],
+  THB: ['thb', 'baht', 'thai'],
+  TWD: ['twd', 'taiwan', 'taiwanese'],
+  KRW: ['krw', 'korean won', 'korean'],
+  JPY: ['jpy', 'yen', 'japanese'],
+  CNY: ['cny', 'rmb', 'yuan', 'renminbi', 'chinese'],
+  IDR: ['idr', 'rupiah', 'indonesian'],
+  AUD: ['aud', 'australian'],
+  USD: ['usd', 'us dollar', 'american'],
+  EUR: ['eur', 'euro'],
+};
+
+// Messages that ask about rates but do not name a supported pair get a short hint.
+const RATE_QUESTION = /\b(rate|rates|currency|exchange|fx)\b/i;
+
+// Returns the first supported currency code whose name or code appears as a whole word in the message.
+function findTargetCode(text: string): string | null {
+  const lower = text.toLowerCase();
+  for (const code of Object.keys(ALIASES)) {
+    for (const word of ALIASES[code]) {
+      if (new RegExp('\\b' + word + '\\b').test(lower)) { return code; }
+    }
+  }
+  return null;
+}
+
+const workflow = defineDurable({
+  name: 'sgd-rate-reply',
+  run: async (ctx, rawInput) => {
+    const msg = (rawInput ?? {}) as any;
+    const chatId = String(msg?.chat?.id ?? '');
+    const text = String(msg?.text ?? '');
+    if (!chatId || msg?.from?.is_bot === true) { return { skipped: true, reason: 'no-chat-or-bot' }; }
+    const code = findTargetCode(text);
+    if (!code) {
+      if (!RATE_QUESTION.test(text)) { return { skipped: true, reason: 'not-a-rate-question' }; }
+      await ctx.step('reply-pair-help', async () => sdk.runAction({ appKey: 'TelegramCLIAPI', actionType: 'write', actionKey: 'send_message', connection: 'telegram_bot',
+        inputs: { text: 'Name a currency pair, for example: SGD to MYR or SGD to Thai baht.', format: 'plaintext', chat_id: chatId, disable_link_preview: 'true' } }));
+      return { replied: 'help' };
+    }
+    const rate: number = await ctx.step('fetch-sgd-pair-rate', async () => {
+      const result = await sdk.runAction({ appKey: 'App234120CLIAPI', actionType: 'write', actionKey: 'latest_rates', connection: 'currencyapi',
+        inputs: { base_currency: 'SGD', currencies: code, precision: 4 } });
+      const quotes = (result.data[0] as any).data;
+      return quotes[code].value;
+    });
+    const target = TARGETS[code];
+    const reached = rate >= target;
+    const reply = `SGD→${code}: ${rate.toFixed(4)} (target ${target})${reached ? ' TARGET REACHED' : ''}`;
+    await ctx.step('reply-pair-rate', async () => sdk.runAction({ appKey: 'TelegramCLIAPI', actionType: 'write', actionKey: 'send_message', connection: 'telegram_bot',
+      inputs: { text: reply, format: 'plaintext', chat_id: chatId, disable_link_preview: 'true' } }));
+    return { replied: code, rate };
+  },
+});
+export default workflow;

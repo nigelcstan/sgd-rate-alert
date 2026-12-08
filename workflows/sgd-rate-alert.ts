@@ -6,8 +6,8 @@ const sdk = createZapierSdk();
 // Scheduled rate updates are sent at these Singapore hours, whether or not a target is reached.
 const SUMMARY_HOURS = [10, 13, 18, 22];
 const TARGETS: Record<string, number> = { MYR: 3.25, THB: 26.25, TWD: 25.6, KRW: 1018, JPY: 124.2, CNY: 5.18, IDR: 14240, AUD: 1.18, USD: 0.775, EUR: 0.713 };
-// Your personal Telegram chat with the bot.
-const CHAT_ID = '761932504';
+// Telegram chats that get every update and alert: your own chat, and your friend's (小辣椒).
+const CHAT_IDS = ['761932504', '541950261'];
 
 const workflow = defineDurable({
   name: 'sgd-rate-alert',
@@ -36,13 +36,15 @@ const workflow = defineDurable({
       return `SGD→${code}: ${rates[code].toFixed(4)} (target ${TARGETS[code]})${reached ? ' TARGET REACHED' : ''}`;
     });
     const header = hits.length > 0 ? 'SGD rate alert: target reached' : 'SGD rate update';
-    await ctx.step('send-telegram-message', async () =>
-      sdk.runAction({
-        appKey: 'TelegramCLIAPI', actionType: 'write', actionKey: 'send_message', connection: 'telegram_bot',
-        inputs: { text: header + '\n' + lines.join('\n'), format: 'plaintext', chat_id: CHAT_ID, disable_link_preview: 'true' },
-      }),
-    );
-    return { sent: true, hour, summary: sendSummary, hits, rates };
+    for (const chatId of CHAT_IDS) {
+      await ctx.step(`send-telegram-message-${chatId}`, async () =>
+        sdk.runAction({
+          appKey: 'TelegramCLIAPI', actionType: 'write', actionKey: 'send_message', connection: 'telegram_bot',
+          inputs: { text: header + '\n' + lines.join('\n'), format: 'plaintext', chat_id: chatId, disable_link_preview: 'true' },
+        }),
+      );
+    }
+    return { sent: true, hour, summary: sendSummary, hits, rates, recipients: CHAT_IDS.length };
   },
 });
 export default workflow;

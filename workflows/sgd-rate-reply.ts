@@ -6,10 +6,13 @@ const sdk = createZapierSdk();
 // Starting targets. The live targets are kept under 'sgd-targets' in Storage by Zapier and move after each hit.
 const DEFAULT_TARGETS: Record<string, number> = { MYR: 3.25, THB: 26.25, TWD: 25.6, KRW: 1018, JPY: 124.2, CNY: 5.18, IDR: 14240, AUD: 1.18, USD: 0.775, EUR: 0.713 };
 
+// Names shown in replies where the code alone is not enough. TWD is also called New Taiwan dollar (NTD).
+const LABELS: Record<string, string> = { TWD: 'TWD (NTD)' };
+
 const ALIASES: Record<string, string[]> = {
   MYR: ['myr', 'ringgit', 'malaysian', 'malaysia'],
   THB: ['thb', 'baht', 'thai'],
-  TWD: ['twd', 'taiwan', 'taiwanese'],
+  TWD: ['twd', 'ntd', 'new taiwan dollar', 'taiwan', 'taiwanese'],
   KRW: ['krw', 'korean won', 'korean'],
   JPY: ['jpy', 'yen', 'japanese'],
   CNY: ['cny', 'rmb', 'yuan', 'renminbi', 'chinese'],
@@ -76,7 +79,8 @@ const workflow = defineDurable({
     });
     const target = targets[code];
     const reached = rate >= target;
-    const reply = `SGD→${code}: ${rate.toFixed(4)} (target ${target})${reached ? ' TARGET REACHED' : ''}`;
+    const label = LABELS[code] ?? code;
+    const reply = `SGD→${label}: ${rate.toFixed(4)} (target ${target})${reached ? ' TARGET REACHED' : ''}`;
     await ctx.step('reply-pair-rate', async () => sdk.runAction({ appKey: 'TelegramCLIAPI', actionType: 'write', actionKey: 'send_message', connection: 'telegram_bot',
       inputs: { text: reply, format: 'plaintext', chat_id: chatId, disable_link_preview: 'true' } }));
     return { replied: code, rate, target };

@@ -7,6 +7,8 @@ const sdk = createZapierSdk();
 const SUMMARY_HOURS = [10, 13, 18, 22];
 // Starting targets. The live targets are kept under 'sgd-targets' in Storage by Zapier and move after each hit.
 const DEFAULT_TARGETS: Record<string, number> = { MYR: 3.25, THB: 26.25, TWD: 25.6, KRW: 1018, JPY: 124.2, CNY: 5.18, IDR: 14240, AUD: 1.18, USD: 0.775, EUR: 0.713 };
+// Names shown in messages where the code alone is not enough. TWD is also called New Taiwan dollar (NTD).
+const LABELS: Record<string, string> = { TWD: 'TWD (NTD)' };
 // After a target is hit, it moves up to the hit rate plus this share, so the next alert needs SGD to get stronger again.
 const STEP_UP = 0.0025;
 // Your own Telegram chat. Every other chat that follows the bot is read from the 'sgd-followers' list in Storage by Zapier,
@@ -59,7 +61,8 @@ const workflow = defineDurable({
 
     const lines = codes.map((code) => {
       const reached = rates[code] >= targets[code];
-      return `SGD→${code}: ${rates[code].toFixed(4)} (target ${targets[code]})${reached ? ' TARGET REACHED' : ''}`;
+      const label = LABELS[code] ?? code;
+      return `SGD→${label}: ${rates[code].toFixed(4)} (target ${targets[code]})${reached ? ' TARGET REACHED' : ''}`;
     });
     const header = hits.length > 0 ? 'SGD rate alert: target reached' : 'SGD rate update';
 

@@ -3,8 +3,8 @@ import { createZapierSdk } from '@zapier/zapier-sdk';
 
 const sdk = createZapierSdk();
 
-// Scheduled rate updates are sent at these Singapore hours, whether or not a target is reached.
-const SUMMARY_HOURS = [10, 13, 18, 22];
+// Fixed-time updates are off: everyone gets a message only when a target is reached. Add hours here to bring them back.
+const SUMMARY_HOURS: number[] = [];
 // Starting targets. The live targets are kept under 'sgd-targets' in Storage by Zapier and move after each hit.
 const DEFAULT_TARGETS: Record<string, number> = { MYR: 3.25, THB: 26.25, TWD: 25.6, KRW: 1018, JPY: 124.2, CNY: 5.18, IDR: 14240, AUD: 1.18, USD: 0.775, EUR: 0.713 };
 // Names shown in messages where the code alone is not enough. TWD is also called New Taiwan dollar (NTD).
